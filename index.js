@@ -99,20 +99,267 @@ async function run() {
 
     // ---------------- POST FUNCTIONS ----------------
 
-    app.post('/meow/:word', async (req, res) => {
-      try {
-        const { word } = req.params;
+ 
+    // search specific Course 
+    // search specific Course 
+    // search specific Course 
 
-        const result = await tracksCollection.insertOne({ word });
+
+   // ---------------- GET FUNCTIONS ----------------
+   app.post('/courses/by-ids', verifyFirebaseToken, async (req, res) => {
+  try {
+    const { ids } = req.body;
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(200).json([]);
+    }
+
+    const validObjectIds = ids
+      .filter((id) => ObjectId.isValid(id))
+      .map((id) => new ObjectId(id));
+
+    if (validObjectIds.length === 0) {
+      return res.status(200).json([]);
+    }
+
+    const courses = await coursesCollection
+      .find({ _id: { $in: validObjectIds } })
+      .toArray();
+
+    res.status(200).json(courses);
+  } catch (error) {
+    console.error('Error fetching courses by IDs:', error);
+    res.status(500).send({ message: 'Failed to fetch courses' });
+  }
+});
+
+ app.get('/getuser/:email', verifyFirebaseToken, async (req, res) => {
+    try {
+        const { email } = req.params;
+
+        if (req.user.email !== email) {
+            return res.status(403).send({
+                message: 'You can only access your own account'
+            });
+        }
+
+        const result = await studentsCollection.findOne({ email });
+
+        if (!result) {
+            return res.status(404).json({
+                message: 'User not found'
+            });
+        }
 
         res.send(result);
 
-      } catch (error) {
-        res.status(500).send({ message: error.message });
-      }
-    });
+    } catch (error) {
+        res.status(500).send({
+            message: 'Server error'
+        });
+    }
+});
 
-    app.post('/students', async (req, res) => {
+    // ---------------- PUT FUNCTIONS ----------------
+
+
+app.get('/study/:id', verifyFirebaseToken, async (req, res) => {
+    try {
+        const { id } = req.params;
+        const email = req.user.email;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: 'Invalid course ID'
+            });
+        }
+
+        const student = await studentsCollection.findOne({
+            email,
+            boughtCourses: new ObjectId(id)
+        });
+
+        if (!student) {
+            return res.status(403).send({
+                message: 'You have not purchased this course.'
+            });
+        }
+
+        const course = await coursesCollection.findOne({
+            _id: new ObjectId(id)
+        });
+
+        if (!course) {
+            return res.status(404).send({
+                message: 'Course not found.'
+            });
+        }
+
+        res.send(course);
+
+    } catch (error) {
+        console.log(error);
+
+        res.status(500).send({
+            message: 'Failed to load course.'
+        });
+    }
+});
+
+  
+app.get('/courses/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).send({ message: 'Invalid course ID' });
+    }
+
+    const course = await coursesCollection.findOne(
+      { _id: new ObjectId(id) },
+      { projection: { document: 0 } }
+    );
+
+    if (!course) {
+      return res.status(404).send({ message: 'Course not found' });
+    }
+
+    res.status(200).json(course);
+  } catch (error) {
+    console.error('Error fetching course by ID:', error);
+    res.status(500).send({ message: 'Failed to fetch course' });
+  }
+});
+
+
+    
+ app.get('/courses', async (req, res) => {
+  try {
+    const filter = {};
+    if (req.query.status) {
+      filter.status = req.query.status;
+    }
+
+    const coursesData = await coursesCollection
+      .find(filter, { projection: { document: 0 } })
+      .toArray();
+
+    res.status(200).json(coursesData);
+  } catch (error) {
+    console.error('Error fetching courses:', error);
+    res.status(500).json({ message: 'Failed to fetch courses' });
+  }
+});
+                           // ----- POST / CREATE ///
+   app.post('/getcourse/:id', verifyFirebaseToken, async (req, res) => {
+    try {
+        const { id } = req.params;
+        const email = req.user.email;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: 'Invalid course ID'
+            });
+        }
+
+        // Check whether the course exists
+        const course = await coursesCollection.findOne({
+            _id: new ObjectId(id)
+        });
+
+        if (!course) {
+            return res.status(404).send({
+                message: 'Course not found'
+            });
+        }
+
+        // Add the course ID to the student's boughtCourses array
+        const result = await studentsCollection.updateOne(
+            { email },
+            {
+                $addToSet: {
+                    boughtCourses: new ObjectId(id)
+                }
+            }
+        );
+
+        if (result.matchedCount === 0) {
+            return res.status(404).send({
+                message: 'Student account not found'
+            });
+        }
+
+        res.status(200).send({
+            message: 'Course added successfully',
+            boughtCoursesUpdated: result.modifiedCount > 0
+        });
+
+    } catch (error) {
+        console.error('Error adding purchased course:', error);
+
+        res.status(500).send({
+            message: 'Failed to add course'
+        });
+    }
+});
+
+
+
+    // Teacher Application - Does NOT immediately grant teacher role
+    app.put(
+      '/upgrade/:email',
+      verifyFirebaseToken,
+      async (req, res) => {
+        try {
+          const email = decodeURIComponent(req.params.email);
+
+          if (req.user.email !== email) {
+            return res.status(403).send({
+              message: 'You can only apply using your own account'
+            });
+          }
+
+          const { phone, qualification } = req.body;
+
+          if (!phone || !qualification) {
+            return res.status(400).send({
+              message: 'Phone number and education qualification are required'
+            });
+          }
+
+          const result = await studentsCollection.updateOne(
+            { email },
+            {
+              $set: {
+                teacherApplication: {
+                  status: 'pending',
+                  phone,
+                  qualification,
+                  submittedAt: new Date()
+                }
+              }
+            }
+          );
+
+          if (result.matchedCount === 0) {
+            return res.status(404).send({
+              message: 'User not found'
+            });
+          }
+
+          res.send({
+            message: 'Teacher application submitted successfully'
+          });
+
+        } catch (error) {
+          res.status(500).send({
+            message: 'Failed to submit application',
+            error: error.message
+          });
+        }
+      }
+    );
+   app.post('/students', async (req, res) => {
       try {
         const studentData = {
           ...req.body,
@@ -131,22 +378,6 @@ async function run() {
         res.status(500).send({ message: error.message });
       }
     });
-
-    // Create Course - Teachers Only
- app.get('/courses', async (req, res) => {
-  try {
-    const filter = {};
-    if (req.query.status) {
-      filter.status = req.query.status;
-    }
-
-    const coursesData = await coursesCollection.find(filter).toArray();
-    res.status(200).json(coursesData);
-  } catch (error) {
-    console.error('Error fetching courses:', error);
-    res.status(500).json({ message: 'Failed to fetch courses' });
-  }
-});
 app.post(
     '/courses',
     verifyFirebaseToken,
@@ -209,110 +440,7 @@ app.post(
 );
 
 
-    // ---------------- GET FUNCTIONS ----------------
-
-    app.get('/getuser/:email', async (req, res) => {
-      try {
-        const { email } = req.params;
-
-        const result = await studentsCollection.findOne({ email });
-
-        if (!result) {
-          return res.status(404).json({
-            message: 'User not found'
-          });
-        }
-
-        res.send(result);
-
-      } catch (error) {
-        res.status(500).send({
-          message: 'Server error',
-          error: error.message
-        });
-      }
-    });
-
-    // ---------------- PUT FUNCTIONS ----------------
-
-    // Teacher Application - Does NOT immediately grant teacher role
-    app.put(
-      '/upgrade/:email',
-      verifyFirebaseToken,
-      async (req, res) => {
-        try {
-          const email = decodeURIComponent(req.params.email);
-
-          if (req.user.email !== email) {
-            return res.status(403).send({
-              message: 'You can only apply using your own account'
-            });
-          }
-
-          const { phone, qualification } = req.body;
-
-          if (!phone || !qualification) {
-            return res.status(400).send({
-              message: 'Phone number and education qualification are required'
-            });
-          }
-
-          const result = await studentsCollection.updateOne(
-            { email },
-            {
-              $set: {
-                teacherApplication: {
-                  status: 'pending',
-                  phone,
-                  qualification,
-                  submittedAt: new Date()
-                }
-              }
-            }
-          );
-
-          if (result.matchedCount === 0) {
-            return res.status(404).send({
-              message: 'User not found'
-            });
-          }
-
-          res.send({
-            message: 'Teacher application submitted successfully'
-          });
-
-        } catch (error) {
-          res.status(500).send({
-            message: 'Failed to submit application',
-            error: error.message
-          });
-        }
-      }
-    );
   
-app.get('/courses/:id', async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!ObjectId.isValid(id)) {
-      return res.status(400).send({ message: 'Invalid course ID' });
-    }
-
-    const course = await coursesCollection.findOne({
-      _id: new ObjectId(id),
-    });
-
-    if (!course) {
-      return res.status(404).send({ message: 'Course not found' });
-    }
-
-    res.status(200).json(course);
-  } catch (error) {
-    console.error('Error fetching course by ID:', error);
-    res.status(500).send({ message: 'Failed to fetch course' });
-  }
-});
-
     // ---------------- DELETE FUNCTIONS ----------------
 
     // Add delete endpoints here when needed.
